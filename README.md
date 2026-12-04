@@ -4,26 +4,53 @@
 
 # REE
 
-A local studio on the REA engine. Drop a file or paste a link, watch the analysis the engine records, then read the findings. Evidence stays on your machine.
+**A local workbench for understanding software you’re authorized to inspect.**
 
-## Start
+Import a file or folder, or approve a public link. Follow the analysis, review what the evidence supports, and draft a small rebuild when the source material supports one.
 
-Node 24.18.0 (`nvm use`).
+[![Main CI](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/ci.yml)
+[![macOS app smoke](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/rel-macos-smoke.yml/badge.svg?branch=main)](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/rel-macos-smoke.yml)
 
-1. `npm ci`
-2. `node ree.mjs studio`
-3. Drop a file or paste a link, tick authorization, and press Analyze.
+[Quick start](#quick-start) · [Platforms](#platform-coverage) · [Packaging](#packaging-and-downloads) · [Studio](#investigation-studio) · [Formats](#format-matrix) · [Safety](#safety-and-authorization) · [MIT license](LICENSE)
 
-The page listens on `127.0.0.1`. Nothing is uploaded.
+</div>
 
-[![CI](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/ci.yml)
-[![macOS smoke](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/rel-macos-smoke.yml/badge.svg?branch=main)](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/rel-macos-smoke.yml)
-[![Landing page](https://img.shields.io/badge/site-gryszzz.github.io-8eb0ff?style=flat-square)](https://gryszzz.github.io/reverse-engineer-everything/)
-[![Platform](https://img.shields.io/badge/platform-macOS%20first%20%C2%B7%20local-8eb0ff?style=flat-square)](rel/MAC_SETUP.md)
-[![Node.js pinned version](https://img.shields.io/badge/Node.js-24.18.0-339933?style=flat-square&logo=nodedotjs&logoColor=white)](.nvmrc)
-[![License: MIT](https://img.shields.io/badge/license-MIT-56e0bd?style=flat-square)](LICENSE)
+## Quick start
 
-[Landing page](https://gryszzz.github.io/reverse-engineer-everything/) · [Get started](#get-started) · [Studio](#investigation-studio) · [Formats](#format-matrix) · [Outside-in](#outside-in) · [Roadmap](#roadmap) · [Safety](#safety-and-authorization)
+From this checkout, select the pinned [Node version](.nvmrc), then run:
+
+```sh
+npm ci
+npm run build:cached
+node ree.mjs studio --open
+```
+
+Import an artifact you have permission to inspect and choose a route marked ready. Review findings against saved Evidence. If there is enough evidence, draft a behavior spec and verify a rebuild against that spec. An unverified capability stays unverified.
+
+The Studio listens only on `127.0.0.1`. Local analysis does not upload your files. Fetching a public link and sending selected Evidence passages to an optional model are separate, opt-in actions.
+
+## Platform coverage
+
+| Platform        | What is covered                                                                                                                                                                | What this does not promise                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| **macOS**       | [Dedicated smoke workflow](.github/workflows/rel-macos-smoke.yml) builds and tests the unsigned `REE.app` and runs owned analysis fixtures. See [Mac setup](rel/MAC_SETUP.md). | No signed or notarized installer. Individual native routes can need Apple tools. |
+| **Linux**       | Browser-based Studio and CLI from this checkout. The examples below were recorded on Linux; [main CI](.github/workflows/ci.yml) runs the portable test shards on Ubuntu.       | No native desktop installer. Some providers need separately installed tools.     |
+| **Windows x64** | The [Windows capability and package lane](.github/workflows/ci.yml) checks the engine package, native process handling, and selected CLI and provider tests.                   | No native Windows Studio app or claim that every analysis route works there.     |
+
+The badges show GitHub’s workflow results. A passing workflow does not mean every platform lane ran for that change or every format is supported. Check [the format matrix](#format-matrix) and run `node ree.mjs doctor` before relying on a particular route.
+
+### Packaging and downloads
+
+This fork does not currently have public GitHub Release downloads. There are two distinct build outputs:
+
+| Output                 | How it is built or checked                                                                                                                               | Distribution                                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **REE Studio**         | Run the browser UI from this checkout. On macOS, `node ree.mjs app build` builds the unsigned local launcher bundle.                                     | No standalone Windows or Linux installer, and no signed macOS installer.                                                              |
+| **REA engine package** | Use `npm run verify:package` on a supported host, or `npm run verify:package:windows` for the Windows x64 package checks with the matching native build. | These verify locally packed engine code, not a published REE Studio app. The fork does not publish the upstream `rea-agents` package. |
+
+The [CI configuration](.github/workflows/ci.yml) records which jobs run on each change, including a native package matrix when selected. Windows package coverage and macOS app coverage are different checks. An Actions artifact is not a stable public download.
+
+<div align="center">
 
 <img src="docs/assets/studio/path-door.png" alt="REE Studio front door in the dark theme. The path is Front door, Analyze, Findings, and Build. The heading is Drop a file, folder, or paste a link." width="1280" />
 
@@ -65,7 +92,7 @@ This checkout is MIT, copyright (c) 2026 morluto. The license allows selling cop
 | Print the MIT sale terms and the draft edition split                      | `node ree.mjs edition`                                            |
 | Use the full engine, including providers the studio does not launch       | `node scripts/rea.mjs` and the project MCP server                 |
 
-The studio binds to `127.0.0.1` only. It has no account and does not upload Evidence. A link is fetched only after you approve the URLs, the size limit, and the destination. Research stages, when you turn them on, restate retained tool results. A model runs only when local research is on, `REE_MODEL_API_KEY` is set, and the research box is checked.
+The studio binds to `127.0.0.1` only. It has no account, and local analysis does not upload Evidence. A link is fetched only after you approve the URLs, the size limit, and the destination. Research stages, when you turn them on, restate retained tool results. A model runs only when local research is on, `REE_MODEL_API_KEY` is set, and the research box is checked.
 
 ## Investigation Studio
 
@@ -416,7 +443,7 @@ These items are planned. They are not commands, views, or routes in this checkou
 - The owned native probe is the existing C fixture harness. Its claim statuses are only those `verify-reconstruction` returns. It is not a general decompiler.
 - A static graph edge is not an observed execution.
 - The probe cannot target anything except `experiments/rel-first-lab`, and the command it runs is the `bridge` query.
-- Model research is off unless `REE_MODEL_API_KEY` is set and the research box is checked. The model receives retrieved Evidence passages only. A claim with no retrieved Evidence id is rejected. Dollar cost stays unknown when the provider omits usage or `REE_MODEL_USD_PER_MILLION` is unset. The key is an environment variable and is not written into the project.
+- Model research requires `REE_MODEL_API_KEY`, the research checkbox, and a positive `REE_MODEL_USD_PER_MILLION` at least as high as the greater of the model’s input and output rates. REE refuses calls whose estimated maximum cost exceeds `REE_MODEL_BUDGET_USD` (default $0.05). This is a per-request estimate, not a provider billing cap. The model receives retrieved Evidence passages only; uncited claims are rejected. The key is not written into the project.
 - Explain this, with no model configured, is a template over fields the studio already loaded. It does not infer behavior. A finding with no Evidence id is not stated as a fact. The JavaScript graph records modules and relationships, not a function list, so a function explanation stays unknown unless a stored body is present.
 - Guided lessons read owned fixtures. Disassembly is `objdump` stdout when that tool is on `PATH`, and it is not Evidence. A missing tool stays unavailable. The version lesson is a source diff; behavior stays unknown.
 - Diff Lab compares two artifacts already in the project. A missing function, string, or behavior dimension stays unknown. It is not reported as an empty change. A text diff of two small files is source text, not Evidence.
