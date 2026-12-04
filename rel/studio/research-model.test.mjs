@@ -77,7 +77,7 @@ test("an over-budget response does not keep model claims", async () => {
 
 test("a cited fact is kept and the tool call is recorded", async () => {
   const result = await askWithEvidence({
-    env: { ...env, REE_MODEL_USD_PER_MILLION: "" },
+    env,
     question: "How does it handle settings?",
     evidenceIds: ["ev_kept"],
     passages: "Evidence ev_kept.",
@@ -163,3 +163,141 @@ for (const budget of ["0", "-1", "not-a-number"]) {
     assert.match(result.remote_reason, /REE_MODEL_BUDGET_USD/u);
   });
 }
+
+const researchInput = {
+  env,
+  question: "Where is the entry point?",
+  evidenceIds: ["ev_kept"],
+  passages: "Evidence ev_kept.",
+};
+const emptyAnswer = {
+  ok: true,
+  text: '{"facts":[]}',
+  usage: { total_tokens: 10 },
+};
+
+for (const rate of [undefined, "", "0", "-1", "NaN", "Infinity"]) {
+  test(`research refuses missing or invalid pricing (${rate}) before calling`, async () => {
+    let calls = 0;
+    const result = await askWithEvidence({
+      ...researchInput,
+      env: { ...env, REE_MODEL_USD_PER_MILLION: rate },
+      complete: async () => {
+        calls += 1;
+        return emptyAnswer;
+      },
+    });
+    assert.equal(calls, 0);
+    assert.equal(result.remote_calls, "refused");
+    assert.match(result.remote_reason, /REE_MODEL_USD_PER_MILLION/u);
+  });
+}
+
+test("positive budgets are checked before the provider gets a request", async () => {
+  let calls = 0;
+  const complete = async () => {
+    calls += 1;
+    return emptyAnswer;
+  };
+  const budgetEnv = { ...env, REE_MODEL_BUDGET_USD: "0.003" };
+  const tooSmall = await askWithEvidence({
+    ...researchInput,
+    env: { ...env, REE_MODEL_BUDGET_USD: "0.000001" },
+    complete,
+  });
+  assert.equal(tooSmall.remote_calls, "refused");
+  assert.match(tooSmall.remote_reason, /Estimated cost/u);
+  const longPrompt = await askWithEvidence({
+    ...researchInput,
+    env: budgetEnv,
+    passages: "🌱".repeat(2000),
+    complete,
+  });
+  assert.equal(longPrompt.remote_calls, "refused");
+  assert.equal(calls, 0);
+
+  const fits = await askWithEvidence({
+    ...researchInput,
+    env: budgetEnv,
+    complete,
+  });
+  assert.equal(fits.remote_calls, "called");
+  assert.equal(calls, 1);
+});
+
+test("identical in-flight requests share one provider call but later requests do not", async () => {
+  let calls = 0;
+  const gate = Promise.withResolvers();
+  const complete = async () => {
+    calls += 1;
+    await gate.promise;
+    return emptyAnswer;
+  };
+  const a = askWithEvidence({
+    ...researchInput,
+    requestScope: ["root", "project"],
+    complete,
+  });
+  const b = askWithEvidence({
+    ...researchInput,
+    requestScope: ["root", "project"],
+    complete,
+  });
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  gate.resolve();
+  const [first, second] = await Promise.all([a, b]);
+  assert.deepEqual(first, second);
+  await askWithEvidence({
+    ...researchInput,
+    requestScope: ["root", "project"],
+    complete,
+  });
+  assert.equal(calls, 2);
+});
+
+test("requests differing in project, prompt, or credential do not get merged", async () => {
+  let calls = 0;
+  const complete = async () => {
+    calls += 1;
+    return emptyAnswer;
+  };
+  await Promise.all([
+    askWithEvidence({ ...researchInput, requestScope: "first", complete }),
+    askWithEvidence({ ...researchInput, requestScope: "other", complete }),
+    askWithEvidence({
+      ...researchInput,
+      requestScope: "first",
+      question: "A different question?",
+      complete,
+    }),
+    askWithEvidence({
+      ...researchInput,
+      requestScope: "first",
+      env: { ...env, REE_MODEL_API_KEY: "other-fake-key" },
+      complete,
+    }),
+  ]);
+  assert.equal(calls, 4);
+});
+
+test("a shared failure clears the in-flight request without starting an automatic retry", async () => {
+  let calls = 0;
+  const complete = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("mock timeout");
+    return emptyAnswer;
+  };
+  const request = { ...researchInput, complete };
+  const outcomes = await Promise.allSettled([
+    askWithEvidence(request),
+    askWithEvidence(request),
+  ]);
+  assert.deepEqual(
+    outcomes.map((outcome) => outcome.status),
+    ["rejected", "rejected"],
+  );
+  assert.equal(calls, 1);
+  assert.equal((await askWithEvidence(request)).remote_calls, "called");
+  assert.equal(calls, 2);
+});

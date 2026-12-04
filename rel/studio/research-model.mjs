@@ -1,5 +1,10 @@
+import { createHash } from "node:crypto";
+
 const REFUSED =
   "No REE_MODEL_API_KEY is set. No model was called and no Evidence was uploaded.";
+
+const MESSAGE_TOKEN_HEADROOM = 256;
+const inFlightByCompleter = new WeakMap();
 
 function numberOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -55,6 +60,7 @@ export function publicModelSettings(env = process.env) {
     provider: settings.provider,
     model: settings.model,
     budget_usd: settings.budget_usd,
+    pricing_configured: settings.usd_per_million > 0,
     remote_calls: "refused",
   };
 }
@@ -203,12 +209,52 @@ function stage(id, tool, status, extra) {
   };
 }
 
+function refusedBeforeCall(reason) {
+  return {
+    remote_calls: "refused",
+    remote_reason: reason,
+    cost: { status: "unknown", usd: null, tokens: null, reason },
+    stages: [],
+  };
+}
+
+function estimateRequestCost(call, usdPerMillion) {
+  // Byte length deliberately overestimates ordinary token counts. Reserve
+  // additional tokens for provider framing plus the full allowed output.
+  const tokens =
+    Buffer.byteLength(JSON.stringify(call.body), "utf8") +
+    MESSAGE_TOKEN_HEADROOM +
+    call.body.max_tokens;
+  return (tokens / 1_000_000) * usdPerMillion;
+}
+
+function completeOnce(complete, scope, call) {
+  let inFlight = inFlightByCompleter.get(complete);
+  if (!inFlight) {
+    inFlight = new Map();
+    inFlightByCompleter.set(complete, inFlight);
+  }
+  // Scope to this project and match the exact request and credential. Do not
+  // retain request text or credentials in the lookup key.
+  const key = createHash("sha256")
+    .update(JSON.stringify([scope, call.url, call.headers, call.body]))
+    .digest("hex");
+  const existing = inFlight.get(key);
+  if (existing) return existing;
+  const pending = Promise.resolve()
+    .then(() => complete(call))
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, pending);
+  return pending;
+}
+
 export async function askWithEvidence({
   env = process.env,
   question,
   evidenceIds,
   passages,
   complete,
+  requestScope = null,
 }) {
   const settings = modelSettings(env);
   const refusal =
@@ -217,13 +263,7 @@ export async function askWithEvidence({
       : settings.budget_usd === null || settings.budget_usd <= 0
         ? "REE_MODEL_BUDGET_USD is not positive. No model request was sent."
         : null;
-  if (refusal)
-    return {
-      remote_calls: "refused",
-      remote_reason: refusal,
-      cost: { status: "unknown", usd: null, tokens: null, reason: refusal },
-      stages: [],
-    };
+  if (refusal) return refusedBeforeCall(refusal);
   if (!evidenceIds?.length) {
     return {
       remote_calls: "refused",
@@ -242,11 +282,24 @@ export async function askWithEvidence({
       ],
     };
   }
+  if (settings.usd_per_million === null || settings.usd_per_million <= 0)
+    return refusedBeforeCall(
+      "Set REE_MODEL_USD_PER_MILLION to a positive rate covering the higher input or output price. No model request was sent.",
+    );
   const call = providerCall(
     settings,
     promptFor(question, evidenceIds, passages),
   );
-  const response = await complete(call);
+  const estimatedCost = estimateRequestCost(call, settings.usd_per_million);
+  if (estimatedCost > settings.budget_usd)
+    return refusedBeforeCall(
+      "Estimated cost exceeds REE_MODEL_BUDGET_USD. No model request was sent.",
+    );
+  const response = await completeOnce(complete, requestScope, call);
+  return summarizeAnswer({ settings, call, response, evidenceIds, passages });
+}
+
+function summarizeAnswer({ settings, call, response, evidenceIds, passages }) {
   const cost = costFromUsage(response?.usage, settings.usd_per_million);
   const over =
     cost.status === "computed" &&

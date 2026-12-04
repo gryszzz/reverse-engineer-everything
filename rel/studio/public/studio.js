@@ -2904,7 +2904,7 @@ function researchPanel() {
       ? el(
           "p",
           { class: "note" },
-          `Provider ${config.model.provider}, model ${config.model.model}, budget ${config.model.budget_usd ?? "unset"} USD. Cost stays unknown unless the provider returns usage and REE_MODEL_USD_PER_MILLION is set.`,
+          `Provider ${config.model.provider}, model ${config.model.model}, budget ${config.model.budget_usd ?? "unset"} USD. ${config.model.pricing_configured ? "Requests above the estimated budget are blocked before sending." : "Remote calls are blocked until REE_MODEL_USD_PER_MILLION is configured."}`,
         )
       : null,
     button(

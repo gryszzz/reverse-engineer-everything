@@ -1048,6 +1048,7 @@ async function handleApi(context) {
         evidenceIds,
         passages,
         complete: completeWithFetch,
+        requestScope: [store.root, projectId],
       });
       const stages = [...result.stages, ...model.stages];
       result = {
