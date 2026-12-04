@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { access, rm, writeFile } from "node:fs/promises";
+import { access, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { expect, onTestFinished } from "vitest";
 import { createFirmwareAnalysisProvider } from "../../../src/composition/firmware.js";
 import { FirmwareAnalysisService } from "../../../src/application/firmware/FirmwareAnalysisService.js";
@@ -11,9 +11,15 @@ import { createTestTempDirectory } from "../temporaryDirectory.js";
 /** Exercise real subprocess ownership with synthetic pinned producer representations. */
 export const firmwareFixture = async (mode = "normal", banner?: string) => {
   const root = await createTestTempDirectory("rea-firmware-test-");
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   const path = join(root, "input.bin");
   await writeFile(path, Buffer.from("fixture-input-data"));
-  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  // The provider canonicalizes configured paths before invoking the launcher.
+  // Use a symlink so the fixture covers runners with multicall utilities.
+  const binwalkAlias = join(root, "binwalk");
+  await symlink("/usr/bin/env", binwalkAlias);
+  const binwalkCommand = await realpath(binwalkAlias);
+  const unblobCommand = await realpath(process.execPath);
   const launches: {
     cwd: string | undefined;
     pid: number | undefined;
@@ -23,16 +29,21 @@ export const firmwareFixture = async (mode = "normal", banner?: string) => {
   const provider = createFirmwareAnalysisProvider(
     {
       ...process.env,
-      REA_BINWALK_COMMAND: "/usr/bin/true",
+      REA_BINWALK_COMMAND: binwalkAlias,
       REA_UNBLOB_COMMAND: process.execPath,
     },
     async (options) => {
       const start = options.arguments.indexOf("--") + 2;
       const args = options.arguments.slice(start);
+      const command = options.arguments[start - 1];
       const engine =
-        options.arguments[start - 1]?.endsWith("/true") === true
+        command === binwalkCommand
           ? "binwalk"
-          : "unblob";
+          : command === unblobCommand
+            ? "unblob"
+            : undefined;
+      if (engine === undefined)
+        throw new Error(`Unexpected firmware fixture command: ${command}`);
       const spawned = await spawnOwnedProviderProcess({
         ...options,
         command: process.execPath,

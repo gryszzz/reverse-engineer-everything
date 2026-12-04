@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -26,16 +27,16 @@ it
   "rejects a reparented %s without signaling it",
   async (mode) => {
     const runId = randomUUID();
-    const childCode =
-      "process.title = 'Xvfb'; setInterval(() => {}, 1000); process.send('ready');";
     const directory = await createTestTempDirectory("rea-clean-runtime-test-");
     const launcher = join(directory, "Hopper");
     const alternate = join(directory, "Hopper-alternate");
     const procRoot = join(directory, "proc");
     await mkdir(procRoot);
     const alternateMode = mode === "alternate launcher";
+    const childCode = `${alternateMode ? "" : "process.title = 'Xvfb';"} setInterval(() => {}, 1000); process.send('ready');`;
     if (alternateMode) {
-      await copyFile("/usr/bin/sleep", launcher);
+      // A multicall sleep binary may exit when invoked under a different name.
+      await copyFile(process.execPath, launcher, constants.COPYFILE_FICLONE);
       await chmod(launcher, 0o700);
       await symlink(launcher, alternate);
     }
@@ -49,14 +50,14 @@ it
       procRoot,
     );
     const command = alternateMode ? alternate : process.execPath;
-    const arguments_ = alternateMode ? ["30"] : ["-e", childCode];
+    const arguments_ = ["-e", childCode];
     const parentCode = `
       const { spawn } = require('node:child_process');
       const child = spawn(${JSON.stringify(command)}, ${JSON.stringify(arguments_)}, {
-        detached: true, stdio: ${JSON.stringify(alternateMode ? "ignore" : ["ignore", "ignore", "ignore", "ipc"])}
+        detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"]
       });
       child.once('error', () => process.exit(1));
-      child.once(${JSON.stringify(alternateMode ? "spawn" : "message")}, () => {
+      child.once('message', () => {
         process.stdout.write(JSON.stringify({ pid: child.pid, parentPid: process.pid }));
         if (child.connected) child.disconnect();
         child.unref();
