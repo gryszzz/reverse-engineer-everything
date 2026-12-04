@@ -4,9 +4,9 @@
 
 # REE
 
-**A local workbench for understanding software you’re authorized to inspect.**
+**A local engineering workbench for understanding software and the physical world.**
 
-Import a file or folder, or approve a public link. Follow the analysis, review what the evidence supports, and draft a small rebuild when the source material supports one.
+Start with a file, folder, or public link. See how a system fits together, separate verified findings from open questions, and use the evidence to guide a rebuild. This repository focuses on the software analysis workflow.
 
 [![Main CI](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/ci.yml)
 [![macOS app smoke](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/rel-macos-smoke.yml/badge.svg?branch=main)](https://github.com/gryszzz/reverse-engineer-everything/actions/workflows/rel-macos-smoke.yml)
