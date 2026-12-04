@@ -12,6 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { startStudio } from "./server.mjs";
+import { readLiveBuild, startLiveBuild } from "./product-flow.mjs";
 import {
   evidenceFacts,
   evidenceTimeline,
@@ -453,3 +454,19 @@ test(
     }
   },
 );
+
+test("duplicate Evidence builds share one run even when spec timestamps differ", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ree-duplicate-evidence-build-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const body = { product_name: "Local Product", record: semanticRecord() };
+  const first = startLiveBuild(root, body);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const second = startLiveBuild(root, body);
+  for (const id of new Set([first.live_id, second.live_id])) {
+    const deadline = Date.now() + 10_000;
+    while (!readLiveBuild(root, id).finished && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(readLiveBuild(root, id).finished, true);
+  }
+  assert.equal(second.live_id, first.live_id);
+});

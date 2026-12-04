@@ -286,7 +286,7 @@ test("a live build shows files and tests, then packages on request", async () =>
       feature_ids: [],
     },
   });
-  assert.equal(empty.status, 400);
+  assert.equal(empty.status, 400, JSON.stringify(empty.body));
   const started = await api("/api/live-builds", {
     method: "POST",
     body: {
@@ -297,6 +297,16 @@ test("a live build shows files and tests, then packages on request", async () =>
   });
   assert.equal(started.status, 201, JSON.stringify(started.body));
   assert.match(started.body.live_id, /^live_[a-f0-9]{16}$/u);
+  const duplicate = await api("/api/live-builds", {
+    method: "POST",
+    body: {
+      product_name: "Board Kit",
+      spec: value,
+      feature_ids: ["feature:shared-boards"],
+    },
+  });
+  assert.equal(duplicate.status, 201);
+  assert.equal(duplicate.body.live_id, started.body.live_id);
   let snapshot = null;
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {

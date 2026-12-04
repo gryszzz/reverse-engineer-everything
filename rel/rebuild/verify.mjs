@@ -4,6 +4,19 @@ import { join } from "node:path";
 
 export const VERIFY_SCHEMA = "ree.rebuild.verify.v1";
 
+const DEFAULT_TIMEOUT_MS = 60_000;
+// There is one generated test file. Run it in the supervised process so
+// cutting off a stalled test also closes its servers and output streams.
+const TEST_ARGS = [
+  "--test",
+  "--experimental-test-isolation=none",
+  "--test-reporter=tap",
+  "test/product.test.mjs",
+];
+
+export const VERIFY_TIMEOUT_MESSAGE =
+  "Product verification timed out. This run stopped without retrying.";
+
 const MEANING = {
   pass: "The route test passed. This feature runs in the generated server.",
   unimplemented:
@@ -73,7 +86,15 @@ function tapName(line) {
   return null;
 }
 
-function classifyOutput(projectDir, output, status, signal, stdout, stderr) {
+function classifyOutput(
+  projectDir,
+  output,
+  status,
+  signal,
+  stdout,
+  stderr,
+  timedOut,
+) {
   const spec = JSON.parse(
     readFileSync(join(projectDir, "behavior-spec.json"), "utf8"),
   );
@@ -127,6 +148,7 @@ function classifyOutput(projectDir, output, status, signal, stdout, stderr) {
     schema_version: VERIFY_SCHEMA,
     exit_code: status,
     signal,
+    timed_out: timedOut,
     features,
     implemented,
     unimplemented,
@@ -147,12 +169,18 @@ function classifyOutput(projectDir, output, status, signal, stdout, stderr) {
  * unimplemented means the feature was not built.
  * fail means a test failed.
  */
-export function verifyRebuild(projectDir, execPath = process.execPath) {
-  const child = spawnSync(
-    execPath,
-    ["--test", "--test-reporter=tap", "test/product.test.mjs"],
-    { cwd: projectDir, encoding: "utf8", env: testEnv() },
-  );
+export function verifyRebuild(
+  projectDir,
+  execPath = process.execPath,
+  { timeoutMs = DEFAULT_TIMEOUT_MS } = {},
+) {
+  const child = spawnSync(execPath, TEST_ARGS, {
+    cwd: projectDir,
+    encoding: "utf8",
+    env: testEnv(),
+    timeout: timeoutMs,
+    killSignal: "SIGKILL",
+  });
   return classifyOutput(
     projectDir,
     `${child.stdout ?? ""}\n${child.stderr ?? ""}`,
@@ -160,6 +188,7 @@ export function verifyRebuild(projectDir, execPath = process.execPath) {
     child.signal,
     child.stdout,
     child.stderr,
+    child.error?.code === "ETIMEDOUT",
   );
 }
 
@@ -168,14 +197,19 @@ export function verifyRebuild(projectDir, execPath = process.execPath) {
  */
 export function verifyRebuildLive(
   projectDir,
-  { onEvent, execPath = process.execPath } = {},
+  { onEvent, execPath = process.execPath, timeoutMs = DEFAULT_TIMEOUT_MS } = {},
 ) {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      execPath,
-      ["--test", "--test-reporter=tap", "test/product.test.mjs"],
-      { cwd: projectDir, env: testEnv() },
-    );
+    const child = spawn(execPath, TEST_ARGS, {
+      cwd: projectDir,
+      env: testEnv(),
+    });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      timedOut = child.kill("SIGKILL");
+    }, timeoutMs);
+    timer.unref();
     let stdout = "";
     let stderr = "";
     const pending = { stdout: "", stderr: "" };
@@ -205,18 +239,27 @@ export function verifyRebuildLive(
     };
     child.stdout.on("data", (chunk) => take(chunk, "stdout"));
     child.stderr.on("data", (chunk) => take(chunk, "stderr"));
-    child.on("error", reject);
-    child.on("close", (status, signal) => {
-      resolve(
-        classifyOutput(
-          projectDir,
-          `${stdout}\n${stderr}`,
-          status,
-          signal,
-          stdout,
-          stderr,
-        ),
-      );
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("close", (status, signal) => {
+      clearTimeout(timer);
+      try {
+        resolve(
+          classifyOutput(
+            projectDir,
+            `${stdout}\n${stderr}`,
+            status,
+            signal,
+            stdout,
+            stderr,
+            timedOut,
+          ),
+        );
+      } catch (error) {
+        reject(error);
+      }
     });
   });
 }

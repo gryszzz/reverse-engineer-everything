@@ -106,7 +106,7 @@ jobs:
         run: |
           node --test rel/studio/graph.test.mjs rel/studio/studio.test.mjs
           node --test rel/studio/outside-in-run.test.mjs
-          node --test rel/studio/product-flow.test.mjs
+          node --test rel/studio/product-flow.test.mjs rel/studio/theater.test.mjs rel/rebuild/verify.test.mjs
           node --test rel/studio/studio-engine.test.mjs
           node --test rel/app/mac-app.test.mjs
       - name: Acquire the binary-layout Python for the accuracy bench

@@ -16,7 +16,7 @@ import {
 } from "../opportunities/shared.mjs";
 import { defaultStudioDataDir } from "../studio/server.mjs";
 import { scaffoldRebuild } from "../rebuild/scaffold.mjs";
-import { verifyRebuild } from "../rebuild/verify.mjs";
+import { VERIFY_TIMEOUT_MESSAGE, verifyRebuild } from "../rebuild/verify.mjs";
 import { runProductPipeline } from "./run.mjs";
 
 const HELP = [
@@ -334,6 +334,7 @@ export async function runPipelineCommand(argv) {
           ),
         );
       else {
+        if (result.timed_out) console.error(VERIFY_TIMEOUT_MESSAGE);
         console.log(`Implemented ${result.implemented} of ${result.total}.`);
         console.log(
           `Unimplemented ${result.unimplemented}. Failed ${result.failed}.`,

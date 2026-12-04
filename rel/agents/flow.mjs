@@ -99,6 +99,7 @@ export function verifyForAgent(projectDir) {
     failed: result.failed,
     total: result.total,
     exit_code: result.exit_code,
+    timed_out: result.timed_out,
     features: (result.features ?? []).map((feature) => ({
       id: feature.id,
       match: feature.match,

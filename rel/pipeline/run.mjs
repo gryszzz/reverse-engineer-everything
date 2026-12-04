@@ -29,7 +29,7 @@ import {
   specWithImprovements,
 } from "../improve/collect.mjs";
 import { planProduct, scaffoldRebuild } from "../rebuild/scaffold.mjs";
-import { verifyRebuild } from "../rebuild/verify.mjs";
+import { VERIFY_TIMEOUT_MESSAGE, verifyRebuild } from "../rebuild/verify.mjs";
 
 const RUN_SCHEMA = "ree.pipeline.run.v1";
 const CHECKPOINT_SCHEMA = "ree.pipeline.checkpoint.v1";
@@ -78,6 +78,7 @@ function publicVerify(verify) {
     schema_version: verify.schema_version,
     exit_code: verify.exit_code,
     signal: verify.signal ?? null,
+    timed_out: verify.timed_out,
     features: verify.features,
     implemented: verify.implemented,
     unimplemented: verify.unimplemented,
@@ -681,6 +682,7 @@ async function stageVerify(ctx) {
   );
   writeJson(join(ctx.outDir, "accuracy.json"), accuracy);
   writeJson(join(ctx.outDir, "verify.json"), publicVerify(verify));
+  if (verify.timed_out) throw new Error(VERIFY_TIMEOUT_MESSAGE);
   const problems = [];
   if (verify.exit_code !== 0) problems.push("the product test process failed");
   if (verify.failed > 0) problems.push("a route test failed");

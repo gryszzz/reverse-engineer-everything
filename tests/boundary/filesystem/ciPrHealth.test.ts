@@ -406,10 +406,12 @@ it("public CLI uses only GET and produces a report from fixture GitHub responses
   const ghCalls = join(fixture.directory, "gh-calls.jsonl");
   const ghResponse = join(fixture.directory, "gh-response.json");
   const fakeGh = join(fixture.fakeBin, "gh");
+  // The CLI uses wall-clock time to select recent PRs.
+  const recent = new Date(Date.now() - 24 * 60 * 60 * 1_000).toISOString();
   await writeFile(
     ghResponse,
     JSON.stringify([
-      [rawPull(51, { mergeable: true })],
+      [rawPull(51, { mergeable: true, created_at: recent })],
       { total_count: 0, workflow_runs: [] },
     ]),
   );
@@ -445,6 +447,7 @@ it("public CLI uses only GET and produces a report from fixture GitHub responses
   const report = JSON.parse(
     await readFile(join(outputDirectory, "report.json"), "utf8"),
   );
+  expect(report.pullRequests).toHaveLength(1);
   expect(report.pullRequests[0].ci.category).toBe("missing");
   await expect(
     readFile(join(outputDirectory, "summary.md"), "utf8"),

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -29,7 +29,11 @@ import {
   readSharedPicks,
 } from "../opportunities/shared.mjs";
 import { packageRebuild, scaffoldRebuild } from "../rebuild/scaffold.mjs";
-import { verifyRebuild, verifyRebuildLive } from "../rebuild/verify.mjs";
+import {
+  VERIFY_TIMEOUT_MESSAGE,
+  verifyRebuild,
+  verifyRebuildLive,
+} from "../rebuild/verify.mjs";
 import { studioError } from "./errors.mjs";
 import { draftSpecFromEvidence, specWithFeatures } from "./from-findings.mjs";
 
@@ -168,6 +172,7 @@ export function createBuild(root, body) {
     verify: {
       schema_version: verify.schema_version,
       exit_code: verify.exit_code,
+      timed_out: verify.timed_out,
       implemented: verify.implemented,
       unimplemented: verify.unimplemented,
       failed: verify.failed,
@@ -249,6 +254,7 @@ export function startOwnedPipeline(root, body) {
 
 const LIVE_SCHEMA = "ree.studio.live-build.v1";
 const LIVE_ID = /^live_[a-f0-9]{16}$/u;
+const activeLiveBuilds = new Map();
 
 function liveDirectory(root, liveId) {
   return join(root, "live-builds", liveId);
@@ -274,6 +280,7 @@ function publicVerify(verify) {
     schema_version: verify.schema_version,
     exit_code: verify.exit_code,
     signal: verify.signal,
+    timed_out: verify.timed_out,
     implemented: verify.implemented,
     unimplemented: verify.unimplemented,
     failed: verify.failed,
@@ -318,6 +325,21 @@ export function startLiveBuild(root, body) {
       );
     }
   }
+  // Evidence drafts get fresh timestamps; use their inputs, not those timestamps.
+  const source = body?.record
+    ? [
+        "evidence",
+        body.evidence_path ? spec.sources[0].sha256 : body.record,
+        spec.features.map((feature) => feature.id),
+      ]
+    : ["spec", spec];
+  const key = createHash("sha256")
+    .update(
+      JSON.stringify([root, productName.trim(), source, body?.improve_board]),
+    )
+    .digest("hex");
+  const existing = activeLiveBuilds.get(key);
+  if (existing) return { live_id: existing, status: "running" };
   const liveId = "live_" + randomBytes(8).toString("hex");
   const directory = liveDirectory(root, liveId);
   const outDir = join(directory, "product");
@@ -340,6 +362,7 @@ export function startLiveBuild(root, body) {
     error: null,
   };
   writeLiveStatus(directory, status);
+  activeLiveBuilds.set(key, liveId);
   const push = (event) => {
     status.events.push({ ...event, at: new Date().toISOString() });
     if (status.events.length > 200) status.events.shift();
@@ -374,8 +397,9 @@ export function startLiveBuild(root, body) {
         status.package_ready = verify.exit_code === 0 && verify.failed === 0;
         status.status = status.package_ready ? "verified" : "failed";
         if (!status.package_ready)
-          status.error =
-            verify.failed > 0
+          status.error = verify.timed_out
+            ? VERIFY_TIMEOUT_MESSAGE
+            : verify.failed > 0
               ? "A route test failed, so the product was not offered for packaging."
               : `Product tests exited ${verify.exit_code}.`;
         writeLiveStatus(directory, status);
@@ -386,6 +410,8 @@ export function startLiveBuild(root, body) {
         status.error =
           error instanceof Error ? error.message : "Live build failed.";
         writeLiveStatus(directory, status);
+      } finally {
+        activeLiveBuilds.delete(key);
       }
     })();
   });
