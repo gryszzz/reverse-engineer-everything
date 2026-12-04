@@ -144,3 +144,22 @@ test("xAI and Anthropic calls use their request shapes", () => {
   assert.equal(anthropic.headers["x-api-key"], "secret");
   assert.equal(JSON.stringify(anthropic.tool).includes("secret"), false);
 });
+
+for (const budget of ["0", "-1", "not-a-number"]) {
+  test(`model research refuses a zero or invalid budget (${budget}) before calling the provider`, async () => {
+    let calls = 0;
+    const result = await askWithEvidence({
+      env: { ...env, REE_MODEL_BUDGET_USD: budget },
+      question: "Where?",
+      evidenceIds: ["ev_kept"],
+      passages: "Evidence ev_kept.",
+      complete: async () => {
+        calls += 1;
+        return { ok: true, text: '{"facts":[]}', usage: { total_tokens: 10 } };
+      },
+    });
+    assert.equal(calls, 0);
+    assert.equal(result.remote_calls, "refused");
+    assert.match(result.remote_reason, /REE_MODEL_BUDGET_USD/u);
+  });
+}

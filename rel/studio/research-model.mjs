@@ -211,14 +211,19 @@ export async function askWithEvidence({
   complete,
 }) {
   const settings = modelSettings(env);
-  if (!settings.configured || typeof complete !== "function") {
+  const refusal =
+    !settings.configured || typeof complete !== "function"
+      ? REFUSED
+      : settings.budget_usd === null || settings.budget_usd <= 0
+        ? "REE_MODEL_BUDGET_USD is not positive. No model request was sent."
+        : null;
+  if (refusal)
     return {
       remote_calls: "refused",
-      remote_reason: REFUSED,
-      cost: { status: "unknown", usd: null, tokens: null, reason: REFUSED },
+      remote_reason: refusal,
+      cost: { status: "unknown", usd: null, tokens: null, reason: refusal },
       stages: [],
     };
-  }
   if (!evidenceIds?.length) {
     return {
       remote_calls: "refused",
